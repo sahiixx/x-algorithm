@@ -12,11 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import unittest
+
+import haiku as hk
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from grok import make_recsys_attn_mask
+from grok import TransformerConfig, make_recsys_attn_mask
+from recsys_model import HashConfig, PhoenixModelConfig
+from runners import (
+    ModelRunner,
+    RecsysInferenceRunner,
+    create_example_batch,
+)
 
 
 class TestMakeRecsysAttnMask:
@@ -181,6 +191,225 @@ class TestMakeRecsysAttnMask:
         )
 
         np.testing.assert_array_equal(np.array(mask_2d), expected)
+
+
+class TestPhoenixRankingModel(unittest.TestCase):
+    """Tests for the Phoenix ranking model forward pass."""
+
+    def setUp(self):
+        self.emb_size = 64
+        self.num_actions = 19
+        self.history_seq_len = 16
+        self.candidate_seq_len = 8
+        self.batch_size = 2
+
+        self.hash_config = HashConfig(
+            num_user_hashes=2,
+            num_item_hashes=2,
+            num_author_hashes=2,
+        )
+
+        self.config = PhoenixModelConfig(
+            emb_size=self.emb_size,
+            num_actions=self.num_actions,
+            history_seq_len=self.history_seq_len,
+            candidate_seq_len=self.candidate_seq_len,
+            hash_config=self.hash_config,
+            product_surface_vocab_size=16,
+            model=TransformerConfig(
+                emb_size=self.emb_size,
+                widening_factor=2,
+                key_size=32,
+                num_q_heads=2,
+                num_kv_heads=2,
+                num_layers=1,
+                attn_output_multiplier=0.125,
+            ),
+        )
+
+    def _create_test_batch(self):
+        return create_example_batch(
+            batch_size=self.batch_size,
+            emb_size=self.emb_size,
+            history_len=self.history_seq_len,
+            num_candidates=self.candidate_seq_len,
+            num_actions=self.num_actions,
+            num_user_hashes=self.hash_config.num_user_hashes,
+            num_item_hashes=self.hash_config.num_item_hashes,
+            num_author_hashes=self.hash_config.num_author_hashes,
+            product_surface_vocab_size=16,
+        )
+
+    def test_model_output_shape(self):
+        """Test that the ranking model produces correct output shape."""
+
+        def forward(batch, embeddings):
+            model = self.config.make()
+            return model(batch, embeddings)
+
+        forward_fn = hk.without_apply_rng(hk.transform(forward))
+
+        batch, embeddings = self._create_test_batch()
+        rng = jax.random.PRNGKey(0)
+        params = forward_fn.init(rng, batch, embeddings)
+        output = forward_fn.apply(params, batch, embeddings)
+
+        self.assertEqual(
+            output.logits.shape,
+            (self.batch_size, self.candidate_seq_len, self.num_actions),
+        )
+
+    def test_logits_are_finite(self):
+        """Test that the model produces finite logits (no NaN or Inf)."""
+
+        def forward(batch, embeddings):
+            model = self.config.make()
+            return model(batch, embeddings)
+
+        forward_fn = hk.without_apply_rng(hk.transform(forward))
+
+        batch, embeddings = self._create_test_batch()
+        rng = jax.random.PRNGKey(0)
+        params = forward_fn.init(rng, batch, embeddings)
+        output = forward_fn.apply(params, batch, embeddings)
+
+        self.assertTrue(jnp.all(jnp.isfinite(output.logits)))
+
+    def test_candidate_isolation(self):
+        """Test that candidate scores are independent of other candidates in the batch.
+
+        The candidate isolation property means that changing one candidate's
+        embeddings should not affect the scores of other candidates.
+        """
+
+        def forward(batch, embeddings):
+            model = self.config.make()
+            return model(batch, embeddings)
+
+        forward_fn = hk.without_apply_rng(hk.transform(forward))
+
+        batch, embeddings = self._create_test_batch()
+        rng = jax.random.PRNGKey(0)
+        params = forward_fn.init(rng, batch, embeddings)
+
+        # Run once to get baseline scores
+        output_1 = forward_fn.apply(params, batch, embeddings)
+
+        # Modify the last candidate's embeddings
+        modified_candidate_post_emb = np.array(embeddings.candidate_post_embeddings, copy=True)
+        modified_candidate_post_emb[:, -1, :, :] = np.random.randn(
+            *modified_candidate_post_emb[:, -1, :, :].shape
+        ).astype(np.float32)
+
+        from recsys_model import RecsysEmbeddings
+
+        modified_embeddings = RecsysEmbeddings(
+            user_embeddings=embeddings.user_embeddings,
+            history_post_embeddings=embeddings.history_post_embeddings,
+            candidate_post_embeddings=modified_candidate_post_emb,
+            history_author_embeddings=embeddings.history_author_embeddings,
+            candidate_author_embeddings=embeddings.candidate_author_embeddings,
+        )
+
+        output_2 = forward_fn.apply(params, batch, modified_embeddings)
+
+        # All candidates except the last should have the same scores
+        np.testing.assert_array_almost_equal(
+            np.array(output_1.logits[:, :-1, :]),
+            np.array(output_2.logits[:, :-1, :]),
+            decimal=4,
+            err_msg="Candidate isolation violated: changing one candidate affected others",
+        )
+
+
+class TestRankingInferenceRunner(unittest.TestCase):
+    """Tests for the ranking inference runner."""
+
+    def setUp(self):
+        self.emb_size = 64
+        self.num_actions = 19
+        self.history_seq_len = 16
+        self.candidate_seq_len = 8
+        self.batch_size = 2
+
+        self.hash_config = HashConfig(
+            num_user_hashes=2,
+            num_item_hashes=2,
+            num_author_hashes=2,
+        )
+
+        self.config = PhoenixModelConfig(
+            emb_size=self.emb_size,
+            num_actions=self.num_actions,
+            history_seq_len=self.history_seq_len,
+            candidate_seq_len=self.candidate_seq_len,
+            hash_config=self.hash_config,
+            product_surface_vocab_size=16,
+            model=TransformerConfig(
+                emb_size=self.emb_size,
+                widening_factor=2,
+                key_size=32,
+                num_q_heads=2,
+                num_kv_heads=2,
+                num_layers=1,
+                attn_output_multiplier=0.125,
+            ),
+        )
+
+    def test_runner_initialization(self):
+        """Test that the ranking runner initializes correctly."""
+        runner = RecsysInferenceRunner(
+            runner=ModelRunner(
+                model=self.config,
+                bs_per_device=0.125,
+            ),
+            name="test_ranking",
+        )
+        runner.initialize()
+        self.assertIsNotNone(runner.params)
+
+    def test_runner_rank(self):
+        """Test ranking through the inference runner."""
+        runner = RecsysInferenceRunner(
+            runner=ModelRunner(
+                model=self.config,
+                bs_per_device=0.125,
+            ),
+            name="test_ranking",
+        )
+        runner.initialize()
+
+        batch, embeddings = create_example_batch(
+            batch_size=self.batch_size,
+            emb_size=self.emb_size,
+            history_len=self.history_seq_len,
+            num_candidates=self.candidate_seq_len,
+            num_actions=self.num_actions,
+            num_user_hashes=self.hash_config.num_user_hashes,
+            num_item_hashes=self.hash_config.num_item_hashes,
+            num_author_hashes=self.hash_config.num_author_hashes,
+        )
+
+        output = runner.rank(batch, embeddings)
+
+        # Check scores shape: [batch, candidates, actions]
+        self.assertEqual(
+            output.scores.shape,
+            (self.batch_size, self.candidate_seq_len, self.num_actions),
+        )
+        # Check ranked indices shape
+        self.assertEqual(
+            output.ranked_indices.shape,
+            (self.batch_size, self.candidate_seq_len),
+        )
+        # Check individual action score shapes
+        self.assertEqual(
+            output.p_favorite_score.shape,
+            (self.batch_size, self.candidate_seq_len),
+        )
+        # Scores should be probabilities (after sigmoid) in [0, 1]
+        self.assertTrue(jnp.all(output.scores >= 0))
+        self.assertTrue(jnp.all(output.scores <= 1))
 
 
 if __name__ == "__main__":

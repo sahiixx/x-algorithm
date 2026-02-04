@@ -344,13 +344,12 @@ class MultiHeadAttention(hk.Module):
 
         mask = mask[:, :, None, :, :]
 
-        if mask is not None:
-            if mask.ndim != attn_logits.ndim:
-                raise ValueError(
-                    f"Mask dimensionality {mask.ndim} must match logits dimensionality "
-                    f"{attn_logits.ndim} for {mask.shape}/{attn_logits.shape}."
-                )
-            attn_logits = jnp.where(mask, attn_logits, -1e30)
+        if mask.ndim != attn_logits.ndim:
+            raise ValueError(
+                f"Mask dimensionality {mask.ndim} must match logits dimensionality "
+                f"{attn_logits.ndim} for {mask.shape}/{attn_logits.shape}."
+            )
+        attn_logits = jnp.where(mask, attn_logits, -1e30)
         attn_weights = jax.nn.softmax(attn_logits).astype(query.dtype)  # [H, T', T]
 
         # Weight the values by the attention and flatten the head vectors.
