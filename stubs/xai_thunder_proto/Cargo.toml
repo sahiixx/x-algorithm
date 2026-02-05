@@ -1,0 +1,10 @@
+[package]
+name = "xai_thunder_proto"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+prost = "0.13"
+tonic = "0.12"
+tower = "0.4"
+http = "1"

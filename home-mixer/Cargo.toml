@@ -1,0 +1,36 @@
+[package]
+name = "xai_home_mixer"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+path = "lib.rs"
+
+[[bin]]
+name = "xai_home_mixer"
+path = "main.rs"
+
+[dependencies]
+anyhow = "1"
+axum = "0.7"
+clap = { version = "4", features = ["derive"] }
+futures = "0.3"
+log = "0.4"
+env_logger = "0.11"
+tonic = "0.12"
+tonic-reflection = "0.12"
+tokio = { version = "1", features = ["full"] }
+uuid = { version = "1", features = ["v4"] }
+xai_candidate_pipeline = { path = "../candidate-pipeline" }
+xai_home_mixer_proto = { path = "../stubs/xai_home_mixer_proto" }
+xai_thunder_proto = { path = "../stubs/xai_thunder_proto" }
+xai_recsys_proto = { path = "../stubs/xai_recsys_proto" }
+xai_twittercontext_proto = { path = "../stubs/xai_twittercontext_proto" }
+xai_visibility_filtering = { path = "../stubs/xai_visibility_filtering" }
+xai_http_server = { path = "../stubs/xai_http_server" }
+xai_init_utils = { path = "../stubs/xai_init_utils" }
+xai_stats_macro = { path = "../stubs/xai_stats_macro" }
+xai_post_text = { path = "../stubs/xai_post_text" }
+xai_recsys_aggregation = { path = "../stubs/xai_recsys_aggregation" }
+xai_uas_thrift = { path = "../stubs/xai_uas_thrift" }
+xai_strato = { path = "../stubs/xai_strato" }

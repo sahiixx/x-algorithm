@@ -1,0 +1,32 @@
+[package]
+name = "xai_thunder"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+path = "lib.rs"
+
+[[bin]]
+name = "xai_thunder"
+path = "main.rs"
+
+[dependencies]
+anyhow = "1"
+axum = "0.7"
+clap = { version = "4", features = ["derive"] }
+dashmap = "6"
+futures = "0.3"
+log = "0.4"
+env_logger = "0.11"
+lazy_static = "1"
+prost = "0.13"
+thrift = "0.17"
+tonic = "0.12"
+tokio = { version = "1", features = ["full"] }
+uuid = { version = "1", features = ["v4"] }
+xai_thunder_proto = { path = "../stubs/xai_thunder_proto" }
+xai_http_server = { path = "../stubs/xai_http_server" }
+xai_kafka = { path = "../stubs/xai_kafka" }
+xai_profiling = { path = "../stubs/xai_profiling" }
+xai_stats_macro = { path = "../stubs/xai_stats_macro" }
+xai_strato = { path = "../stubs/xai_strato" }

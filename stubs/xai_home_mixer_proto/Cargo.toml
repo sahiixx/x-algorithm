@@ -1,0 +1,9 @@
+[package]
+name = "xai_home_mixer_proto"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tonic = "0.12"
+tower = "0.4"
+http = "1"
